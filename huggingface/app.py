@@ -1,5 +1,6 @@
 import os
 import subprocess
+import threading
 import time
 import requests
 from fastapi import FastAPI, HTTPException, Depends, status
@@ -130,7 +131,6 @@ def start_llama_server():
         for line in server_proc.stdout:
             print(f"[llama-server] {line.strip()}")
     
-    import threading
     threading.Thread(target=stream_output, daemon=True).start()
     
     # Wait for server to become healthy
@@ -153,15 +153,31 @@ def start_llama_server():
     
     print("✅ llama-server is running and healthy!")
 
-# Startup event: download models and start server
-@app.on_event("startup")
-async def startup_event():
+# Startup state
+server_started = False
+
+# Warmup runs in a background thread: the Space's /data disk is ephemeral, so
+# cold starts re-download the model (~8GB). Doing that in the blocking startup
+# event would make HF treat the Space as dead before warmup finishes. Instead
+# /health stays responsive (liveness) and the API returns 503 until ready.
+# To make cold starts instant, attach an HF Storage Bucket as a volume and
+# point CACHE_DIR at the mount — files then survive restarts.
+def warmup():
+    global server_started
     download_models()
     start_llama_server()
+    server_started = True
+
+# Startup event: kick off model download + server boot in the background
+@app.on_event("startup")
+def startup_event():
+    threading.Thread(target=warmup, daemon=True).start()
 
 # Health check endpoint (used by Hugging Face to monitor the space)
 @app.get("/health")
-async def health_check():
+def health_check():
+    if not server_started:
+        return {"status": "warming_up", "message": "Downloading model or starting server"}
     try:
         response = requests.get(f'http://127.0.0.1:{LOCAL_SERVER_PORT}/health', timeout=5)
         if response.status_code == 200:
@@ -177,9 +193,15 @@ async def create_chat_completion(
     request: ChatCompletionRequest,
     api_key: str = Depends(verify_api_key)
 ):
+    if not server_started:
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="Server still warming up (model downloading or starting); retry shortly",
+        )
+
     # Forward the request to the local llama-server
     try:
-        payload = request.dict(exclude_none=True)
+        payload = request.model_dump(exclude_none=True)
         response = requests.post(
             f'http://127.0.0.1:{LOCAL_SERVER_PORT}/v1/chat/completions',
             json=payload,

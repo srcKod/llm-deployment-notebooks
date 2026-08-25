@@ -68,15 +68,19 @@ def build_llama_cpp():
         print("🔨 Building llama.cpp from source...")
         subprocess.run(["git", "clone", "--depth", "1", "https://github.com/ggml-org/llama.cpp.git", LLAMA_SRC], check=True)
         os.makedirs(LLAMA_BUILD, exist_ok=True)
-        subprocess.run(["cmake", "-B", LLAMA_BUILD, "-DLLAMA_CUDA=ON"], cwd=LLAMA_SRC, check=True)
+        subprocess.run(["cmake", "-B", LLAMA_BUILD, "-DGGML_CUDA=ON"], cwd=LLAMA_SRC, check=True)
         subprocess.run(["cmake", "--build", LLAMA_BUILD, "--config", "Release", "-j8"], cwd=LLAMA_SRC, check=True)
         subprocess.run(["cp", f"{LLAMA_BUILD}/bin/llama-server", "/usr/local/bin/llama-server"], check=True)
         print("✓ llama-server installed to /usr/local/bin")
 
-# Create the Modal image with all dependencies
+# Create the Modal image with all dependencies.
+# Uses the official nvidia/cuda *devel* image (with Python added): Debian's apt
+# repos have no cuda-toolkit packages, and the devel image ships nvcc + CUDA
+# headers with environment variables set correctly — exactly what the
+# from-source llama.cpp CUDA build needs (see Modal's CUDA docs).
 image = (
-    Image.debian_slim()
-    .apt_install("git", "cmake", "build-essential", "cuda-toolkit-12-0", "libcudnn8")
+    Image.from_registry("nvidia/cuda:12.2.0-devel-ubuntu22.04", add_python="3.12")
+    .apt_install("git", "cmake", "build-essential", "wget", "curl")
     .pip_install("fastapi", "uvicorn", "requests", "huggingface_hub", "modal")
     .run_function(build_llama_cpp)
     .run_function(download_models, volumes={CACHE_DIR: volume})
@@ -148,9 +152,10 @@ async def startup_event():
             print(f"[SERVER] {line.strip()}")
     threading.Thread(target=stream_server_output, daemon=True).start()
     
-    # Wait for server to become healthy
+    # Wait for server to become healthy (first boot loads a 12B Q4 model plus
+    # the 32K KV cache, which can take a while on an A10G)
     print("⏳ Waiting for server to become healthy...")
-    for _ in range(60):
+    for _ in range(180):
         try:
             if requests.get(f"{LOCAL_SERVER_URL}/health", timeout=2).status_code == 200:
                 server_started = True
@@ -163,7 +168,7 @@ async def startup_event():
     if not server_started:
         if server_proc and server_proc.poll() is None:
             server_proc.terminate()
-        raise RuntimeError("llama-server failed to start within 60 seconds")
+        raise RuntimeError("llama-server failed to start within 180 seconds")
 
 # Health check endpoint
 @web_app.get("/health")
@@ -183,7 +188,7 @@ async def create_chat_completion(
     api_key: str = Depends(verify_api_key)
 ):
     """OpenAI-compatible chat completion endpoint that forwards to llama.cpp"""
-    payload = request.dict(exclude_none=True)
+    payload = request.model_dump(exclude_none=True)
     
     try:
         response = requests.post(

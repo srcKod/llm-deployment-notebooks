@@ -24,8 +24,8 @@ Hugging Face ZeroGPU is a free tier that lets you run GPU-accelerated Spaces wit
 Once your space is created, push these files to the repository:
 1. `app.py` - The FastAPI server application
 2. `Dockerfile` - Build context for the ZeroGPU environment
-4. `requirements.txt` - Python dependencies
-3. `.secrets` - Configure your secrets in the Space settings (never commit secrets to Git!)
+3. `requirements.txt` - Python dependencies
+4. `.secrets` - Configure your secrets in the Space settings (never commit secrets to Git!)
 
 ### 3. Configure Space Secrets
 In your Hugging Face Space's Settings > Repository secrets, add these:
@@ -33,12 +33,12 @@ In your Hugging Face Space's Settings > Repository secrets, add these:
 - `HF_TOKEN`: Your Hugging Face access token (for downloading models)
 These are securely stored and never exposed to the public.
 
-### 4. Persistent Storage Notes for ZeroGPU
-Hugging Face Spaces uses ephemeral storage, but ZeroGPU provides a persistent `/data` directory that survives space restarts. We cache models and llama.cpp builds in this directory to avoid repeated downloads.
+### 4. Storage Notes for ZeroGPU
+Hugging Face Spaces use **ephemeral** storage: the `/data` disk is wiped whenever the Space restarts or is evicted (including cold starts after inactivity). The app checks `/data/llm-cache` and re-downloads the model (~8GB) when it's missing, so the Space always recovers — expect a longer warmup after cold starts (during which `/health` reports `warming_up` and the API returns 503). To skip the re-download entirely, attach an [HF Storage Bucket](https://huggingface.co/docs/hub/en/spaces-storage) as a volume (Space Settings > Storage) and point `CACHE_DIR` in `app.py` at the mount.
 
 ## What the Deployment Does Automatically
 1. **Uses ZeroGPU-compatible CUDA environment**: The Dockerfile builds llama.cpp with CUDA support for Hugging Face's hardware
-2. **Persists cached files**: Stores models in `/data/llm-cache` to survive space restarts
+2. **Caches model files**: Stores models in `/data/llm-cache` (ephemeral — see Storage Notes) to skip downloads whenever the disk survives
 3. **Handles model downloads**: Fetches the quantized Gemma 4 model and MTP drafter on first run
 4. **Starts the llama.cpp server**: Launches the inference backend with all required parameters
 5. **Exposes FastAPI endpoints**: Provides the same OpenAI-compatible API as other platforms
@@ -72,4 +72,4 @@ https://your-username-your-space.hf.space/v1
 Use your `API_KEY` in the Authorization header to make requests.
 
 ## Stopping the Space
-Simply go to your Space's control panel and click "Factory reset" to stop all processes. Your cached files in `/data` will remain for the next time you start the space.
+Simply go to your Space's control panel and click "Factory reset" to stop all processes. Note that `/data` is ephemeral: after a factory reset or eviction, the model is re-downloaded on next start (see Storage Notes).

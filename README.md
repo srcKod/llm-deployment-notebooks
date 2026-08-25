@@ -13,7 +13,6 @@ This project provides ready-to-use Jupyter notebooks that set up a fully functio
 - [Hugging Face Spaces (ZeroGPU)](/huggingface/README.md) - Hugging Face ecosystem-native deployment with free ZeroGPU sharing
 - [Paperspace Gradient](/paperspace/README.md) - Free GPU credits for new users, access to A100/L4 GPUs with permanent /storage
 - [Modal](/modal/README.md) - Serverless GPU deployment, auto-scaling, $30 free credits for new users
-- [Render](/render/README.md) - Simple Git-powered deployments, persistent disks, A10G GPU support
 - [Saturn Cloud](/saturncloud/README.md) - ML-purpose-built platform, enterprise Jupyter notebooks, Dask integration
 
 ## What Gets Deployed
@@ -33,8 +32,7 @@ Choose your preferred platform and follow the detailed platform-specific README:
 5. [Hugging Face Spaces (ZeroGPU) Setup Guide](/huggingface/README.md) - Hugging Face ecosystem integration, free community GPU sharing
 6. [Paperspace Gradient Setup Guide](/paperspace/README.md) - Free GPU credits for new users, access to high-end A100/L4 GPUs
 7. [Modal Setup Guide](/modal/README.md) - Production-ready serverless deployment, auto-scaling, $30 free credits
-8. [Render Setup Guide](/render/README.md) - Simplest Git-powered deployment, one-click deploy from GitHub
-9. [Saturn Cloud Setup Guide](/saturncloud/README.md) - Data-science-focused notebooks, Dask integration, enterprise features
+8. [Saturn Cloud Setup Guide](/saturncloud/README.md) - Data-science-focused notebooks, Dask integration, enterprise features
 
 ## API Usage
 Once deployed, your server exposes an OpenAI-compatible API that works identically across all platforms:
@@ -81,7 +79,7 @@ print(response.json())
 ### Hugging Face Spaces (ZeroGPU)
 - Hugging Face account in good standing (to access ZeroGPU)
 - Space created with ZeroGPU hardware tier enabled
-- Persistent `/data` storage available for model caching
+- Ephemeral `/data` storage — the model (~8GB) re-downloads on each Space cold start
 - Automatic HTTPS with a native `*.hf.space` domain
 - Community-shared GPU resources (spaces spin down after inactivity)
 
@@ -99,14 +97,6 @@ print(response.json())
 - Create `llm-secrets` with your API key and Hugging Face token
 - Persistent Modal Volume stores model files permanently
 - Auto-scales to zero after 5 minutes of inactivity to save credits
-
-### Render (Git-powered Web Services)
-- Render account with billing enabled for GPU resources
-- GitHub repository linked to your Render account
-- 100GB persistent disk attached for model caching
-- A10G GPU instance with predictable $0.56/hour pricing
-- Automatic deployments from Git pushes
-- Native HTTPS with automatic certificate management
 
 ### Saturn Cloud (ML-Purpose-Built Notebooks)
 - Saturn Cloud account with GPU credits available

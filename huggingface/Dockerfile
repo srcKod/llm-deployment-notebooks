@@ -1,5 +1,7 @@
-# Hugging Face ZeroGPU base image with CUDA support
-FROM nvidia/cuda:12.2.0-runtime-ubuntu22.04
+# Hugging Face ZeroGPU base image — the nvidia/cuda *devel* flavor is required:
+# we build llama.cpp from source below, which needs nvcc + CUDA headers that
+# the smaller -runtime flavor does not ship.
+FROM nvidia/cuda:12.2.0-devel-ubuntu22.04
 
 # Set working directory
 WORKDIR /app
@@ -22,11 +24,11 @@ RUN mkdir -p /data/llm-cache
 COPY requirements.txt .
 RUN pip3 install --no-cache-dir -r requirements.txt
 
-# Clone and build llama.cpp with CUDA support (will cache in /data if possible)
+# Clone and build llama.cpp with CUDA support
 RUN cd /tmp && \
     git clone --depth 1 https://github.com/ggml-org/llama.cpp.git && \
     cd llama.cpp && \
-    cmake -B build -DLLAMA_CUDA=ON && \
+    cmake -B build -DGGML_CUDA=ON && \
     cmake --build build --config Release -j$(nproc) && \
     cp build/bin/llama-server /usr/local/bin/ && \
     rm -rf /tmp/llama.cpp
