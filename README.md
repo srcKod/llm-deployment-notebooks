@@ -23,6 +23,20 @@ This project provides ready-to-use Jupyter notebooks that set up a fully functio
 - **Security**: API key authentication
 - **Access**: Public URL via Cloudflare tunnel
 
+## Swapping the Model
+Every template ships configured for Gemma 4 12B out of the box, but they are built to run other GGUF models with a few edits. The same variables appear in each platform's config cell (notebooks) or constants block (`app.py`):
+
+- **`MODEL_REPO`** — Hugging Face repo ID that hosts the GGUF files
+- **`MODEL_FILE`** (with **`QUANT`**) — the exact `.gguf` filename in that repo; `QUANT` only feeds the default `gemma4-v2-{QUANT}.gguf` pattern, so set `MODEL_FILE` explicitly for any model whose filename doesn't follow it
+- **`MTP_FILE`** — the optional MTP drafter file (see step 3)
+- **`CTX_LEN`** — context window (drives the `-c` flag)
+
+How to swap:
+1. **Pick a GGUF model** on the Hugging Face Hub (a repo containing `.gguf` files; public, or set `HF_TOKEN` for gated ones).
+2. **Point `MODEL_REPO` / `MODEL_FILE` at it.** The download, cache, and server cells pick up the new names automatically.
+3. **Decide on MTP — it's model-specific.** The `--spec-type draft-mtp`, `--spec-draft-n-max 4`, and `--model-draft` flags only work for models that ship an MTP head (like Gemma 4 12B). For models without one, delete those three flags plus the `MTP_FILE`/`MTP_PATH` settings and their download cell — the server runs fine, just without speculative decoding.
+4. **Make it fit the GPU.** Weights + KV cache must fit in VRAM. If you hit a CUDA OOM, lower `CTX_LEN` (32K with q8_0 KV caches is heavy), pick a smaller quant, or offload fewer layers (`-ngl`).
+
 ## Quick Start
 Choose your preferred platform and follow the detailed platform-specific README:
 1. [Google Colab Setup Guide](/colab/README.md) - Best for beginners, integrates with Google Drive
