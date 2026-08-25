@@ -1,0 +1,222 @@
+import os
+import subprocess
+import time
+import requests
+from fastapi import FastAPI, HTTPException, Depends, status
+from fastapi.security import HTTPBearer, HTTPAuthorizationCredentials
+from pydantic import BaseModel
+from typing import Optional, List, Dict, Any
+from huggingface_hub import hf_hub_download, login
+from dotenv import load_dotenv
+
+# Load environment variables from Hugging Face Space secrets
+load_dotenv()
+app = FastAPI(title="Gemma 4 12B LLM Server", version="1.0")
+security = HTTPBearer()
+
+# Hugging Face ZeroGPU persistent storage path
+ZERO_GPU_STORAGE = '/data'
+CACHE_DIR = f'{ZERO_GPU_STORAGE}/llm-cache'
+MODEL_DIR = f'{CACHE_DIR}/models/gemma-4-12B-agentic-v2'
+LLAMA_BIN = '/usr/local/bin/llama-server'
+SESSION_DIR = f'{CACHE_DIR}/sessions'
+
+# Create all necessary directories
+for directory in (CACHE_DIR, MODEL_DIR, SESSION_DIR):
+    os.makedirs(directory, exist_ok=True)
+
+# Configuration
+API_KEY = os.getenv('API_KEY')
+HF_TOKEN = os.getenv('HF_TOKEN')
+SERVER_PORT = 7860
+LOCAL_SERVER_PORT = 8080
+CTX_LEN = 32768
+
+# Model configuration
+MODEL_REPO = 'yuxinlu1/gemma-4-12B-agentic-fable5-composer2.5-v2-3.5x-tau2-GGUF'
+QUANT = 'Q4_K_M'
+MODEL_FILE = f'gemma4-v2-{QUANT}.gguf'
+MODEL_PATH = f'{MODEL_DIR}/{MODEL_FILE}'
+MTP_FILE = "MTP/gemma-4-12B-it-MTP-Q8_0.gguf"
+MTP_PATH = f'{MODEL_DIR}/{MTP_FILE}'
+
+# Validate required secrets
+if not API_KEY:
+    raise RuntimeError("API_KEY environment variable must be set in Space secrets")
+
+# Authentication dependency
+async def verify_api_key(credentials: HTTPAuthorizationCredentials = Depends(security)):
+    if credentials.credentials != API_KEY:
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Invalid API key",
+            headers={"WWW-Authenticate": "Bearer"},
+        )
+    return credentials.credentials
+
+# Pydantic models for API requests
+class ChatMessage(BaseModel):
+    role: str
+    content: str
+
+class ChatCompletionRequest(BaseModel):
+    model: str
+    messages: List[ChatMessage]
+    max_tokens: Optional[int] = 4096
+    temperature: Optional[float] = 1.0
+    top_p: Optional[float] = 1.0
+    stream: Optional[bool] = False
+
+# Download models if they don't exist
+def download_models():
+    if HF_TOKEN:
+        login(token=HF_TOKEN)
+    
+    # Download main model
+    if not os.path.exists(MODEL_PATH):
+        print(f"⬇ Downloading main model to persistent cache...")
+        hf_hub_download(
+            repo_id=MODEL_REPO,
+            filename=MODEL_FILE,
+            local_dir=MODEL_DIR
+        )
+        size_mb = os.path.getsize(MODEL_PATH) / (1024 * 1024)
+        print(f"✓ Main model ready: {MODEL_FILE} ({size_mb:.1f} MB)")
+    else:
+        print(f"✓ Main model found in cache: {MODEL_PATH}")
+    
+    # Download MTP drafter
+    if not os.path.exists(MTP_PATH):
+        print(f"⬇ Downloading MTP drafter...")
+        hf_hub_download(
+            repo_id=MODEL_REPO,
+            filename=MTP_FILE,
+            local_dir=MODEL_DIR
+        )
+        size_mb = os.path.getsize(MTP_PATH) / (1024 * 1024)
+        print(f"✓ MTP drafter ready: {os.path.basename(MTP_PATH)} ({size_mb:.1f} MB)")
+    else:
+        print(f"✓ MTP drafter found in cache: {MTP_PATH}")
+
+# Start the llama.cpp server
+def start_llama_server():
+    print("🚀 Starting llama-server on ZeroGPU...")
+    
+    # Build the server command with latest llama.cpp parameters
+    server_command = [
+        LLAMA_BIN, '-m', MODEL_PATH, '--jinja', '-ngl', '99',
+        '-c', str(CTX_LEN), '-n', '4096',
+        '--host', '127.0.0.1', '--port', str(LOCAL_SERVER_PORT),
+        '--temp', '1.0', '--repeat-penalty', '1.1',
+        '--api-key', API_KEY,
+        '--spec-type', 'draft-mtp',
+        '--spec-draft-n-max', '4',
+        '--model-draft', MTP_PATH,
+        '--cache-type-k', 'q8_0',
+        '--cache-type-v', 'q8_0'
+    ]
+    
+    # Start the server process
+    server_proc = subprocess.Popen(
+        server_command,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.STDOUT,
+        text=True,
+        bufsize=1
+    )
+    
+    # Stream server output to logs
+    def stream_output():
+        for line in server_proc.stdout:
+            print(f"[llama-server] {line.strip()}")
+    
+    import threading
+    threading.Thread(target=stream_output, daemon=True).start()
+    
+    # Wait for server to become healthy
+    print("⏳ Waiting for llama-server to become healthy...")
+    healthy = False
+    for _ in range(120):  # ZeroGPU can take longer for cold starts
+        time.sleep(1)
+        if server_proc.poll() is not None:
+            raise RuntimeError(f"llama-server exited with code {server_proc.returncode}")
+        
+        try:
+            if requests.get(f'http://127.0.0.1:{LOCAL_SERVER_PORT}/health', timeout=2).status_code == 200:
+                healthy = True
+                break
+        except requests.RequestException:
+            pass
+    
+    if not healthy:
+        raise RuntimeError("llama-server did not become healthy within 120 seconds")
+    
+    print("✅ llama-server is running and healthy!")
+
+# Startup event: download models and start server
+@app.on_event("startup")
+async def startup_event():
+    download_models()
+    start_llama_server()
+
+# Health check endpoint (used by Hugging Face to monitor the space)
+@app.get("/health")
+async def health_check():
+    try:
+        response = requests.get(f'http://127.0.0.1:{LOCAL_SERVER_PORT}/health', timeout=5)
+        if response.status_code == 200:
+            return {"status": "healthy", "message": "LLM server is running"}
+        else:
+            raise HTTPException(status_code=503, detail="Server unhealthy")
+    except requests.RequestException:
+        raise HTTPException(status_code=503, detail="Cannot reach backend server")
+
+# OpenAI-compatible chat completions endpoint
+@app.post("/v1/chat/completions")
+async def create_chat_completion(
+    request: ChatCompletionRequest,
+    api_key: str = Depends(verify_api_key)
+):
+    # Forward the request to the local llama-server
+    try:
+        payload = request.dict(exclude_none=True)
+        response = requests.post(
+            f'http://127.0.0.1:{LOCAL_SERVER_PORT}/v1/chat/completions',
+            json=payload,
+            headers={'Authorization': f'Bearer {api_key}'},
+            stream=request.stream,
+            timeout=300
+        )
+        response.raise_for_status()
+        
+        if request.stream:
+            from fastapi.responses import StreamingResponse
+            return StreamingResponse(response.iter_content(chunk_size=1024), media_type='text/event-stream')
+        
+        return response.json()
+    except requests.RequestException as e:
+        raise HTTPException(status_code=500, detail=f"Backend error: {str(e)}")
+
+# Models endpoint for OpenAI compatibility
+@app.get("/v1/models")
+async def list_models(api_key: str = Depends(verify_api_key)):
+    return {
+        "data": [
+            {
+                "id": "gemma-4-12b-agentic-v2",
+                "object": "model",
+                "created": int(time.time()),
+                "owned_by": "user"
+            }
+        ]
+    }
+
+# Root endpoint for space landing page
+@app.get("/")
+async def root():
+    return {
+        "message": "Gemma 4 12B LLM Server running on Hugging Face ZeroGPU",
+        "api_endpoint": "/v1",
+        "docs_url": "/docs",
+        "usage": "Include your API key in the Authorization header as Bearer <token>"
+    }

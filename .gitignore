@@ -1,0 +1,63 @@
+# Python artifacts
+__pycache__/
+*.pyc
+*.pyo
+*.pyd
+.env
+venv/
+.venv/
+*.egg
+*.egg-info/
+dist/
+build/
+
+# Jupyter notebooks checkpoint
+.ipynb_checkpoints/
+*/.ipynb_checkpoints/
+
+# Model cache and large files (never commit these - they're cached on platform storage)
+*/llm-cache/
+*/models/
+*.gguf
+*.bin
+*.ckpt
+*.safetensors
+
+# Server logs and session data
+*.log
+*/sessions/
+current_server_url.txt
+
+# OS files
+.DS_Store
+Thumbs.db
+desktop.ini
+
+# IDE files
+.vscode/
+.idea/
+*.swp
+*.swo
+*~
+
+# Cloud platform temp files
+tmp/
+temp/
+.temp/
+
+# Python virtual environments
+.env/
+.venv/
+venv/
+ENV/
+
+# Build artifacts
+*.tar.gz
+*.zip
+*.tar.bz2
+
+# Secrets and credentials
+*.pem
+*.key
+secrets.json
+*.env.local

@@ -1,0 +1,10 @@
+project: llm-deploy
+kernel_slug: your-kaggle-username/your-kernel-slug
+code_file: kaggle-llm-deploy.ipynb
+accelerator: gpu
+internet: true
+privacy: private
+datasets: []
+competitions: []
+outputs:
+  download_to: .kaggle-outputs/
