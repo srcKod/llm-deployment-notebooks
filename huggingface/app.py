@@ -41,6 +41,13 @@ MODEL_PATH = f'{MODEL_DIR}/{MODEL_FILE}'
 MTP_FILE = "MTP/gemma-4-12B-it-MTP-Q8_0.gguf"
 MTP_PATH = f'{MODEL_DIR}/{MTP_FILE}'
 
+# Optional: public base URL of an S3-compatible bucket (Cloudflare R2,
+# Backblaze B2, Wasabi, ...) that mirrors the model files at its root.
+# When set, missing files are fetched from here first — faster and immune to
+# HF Hub rate limits — and the Hugging Face Hub remains the fallback.
+# Leave unset to download from the Hub only. See the README for setup.
+S3_CACHE_BASE = os.getenv('S3_CACHE_BASE', '').rstrip('/')
+
 # Validate required secrets
 if not API_KEY:
     raise RuntimeError("API_KEY environment variable must be set in Space secrets")
@@ -69,35 +76,59 @@ class ChatCompletionRequest(BaseModel):
     stream: Optional[bool] = False
 
 # Download models if they don't exist
+def _download_from_s3(filename: str, dest: str) -> bool:
+    """Stream one file from the public S3 bucket. Returns True on success."""
+    url = f"{S3_CACHE_BASE}/{filename}"
+    tmp = dest + ".part"
+    try:
+        print(f"⬇ Fetching {filename} from S3 cache ({url})...")
+        with requests.get(url, stream=True, timeout=60) as r:
+            r.raise_for_status()
+            expected = int(r.headers.get("Content-Length", 0))
+            with open(tmp, "wb") as f:
+                for chunk in r.iter_content(chunk_size=1024 * 1024):
+                    f.write(chunk)
+        size = os.path.getsize(tmp)
+        if expected and size != expected:
+            raise IOError(f"size mismatch: got {size}, expected {expected}")
+        os.replace(tmp, dest)  # atomic: never leave a half-written model
+        print(f"✓ {os.path.basename(dest)} from S3 cache ({size / (1024 * 1024):.1f} MB)")
+        return True
+    except Exception as e:
+        print(f"⚠ S3 fetch failed for {filename}: {e} — falling back to Hugging Face")
+        try:
+            os.remove(tmp)
+        except OSError:
+            pass
+        return False
+
+
+def _fetch_model_file(filename: str, dest: str) -> None:
+    """Fetch a model file: S3 cache first (if configured), then HF Hub."""
+    if S3_CACHE_BASE and _download_from_s3(filename, dest):
+        return
+    hf_hub_download(repo_id=MODEL_REPO, filename=filename, local_dir=MODEL_DIR)
+    size_mb = os.path.getsize(dest) / (1024 * 1024)
+    print(f"✓ {os.path.basename(dest)} ready from Hugging Face ({size_mb:.1f} MB)")
+
+
 def download_models():
     if HF_TOKEN:
         login(token=HF_TOKEN)
-    
-    # Download main model
-    if not os.path.exists(MODEL_PATH):
-        print(f"⬇ Downloading main model to persistent cache...")
-        hf_hub_download(
-            repo_id=MODEL_REPO,
-            filename=MODEL_FILE,
-            local_dir=MODEL_DIR
-        )
-        size_mb = os.path.getsize(MODEL_PATH) / (1024 * 1024)
-        print(f"✓ Main model ready: {MODEL_FILE} ({size_mb:.1f} MB)")
-    else:
+
+    # Main model (~7.4 GB)
+    if os.path.exists(MODEL_PATH):
         print(f"✓ Main model found in cache: {MODEL_PATH}")
-    
-    # Download MTP drafter
-    if not os.path.exists(MTP_PATH):
-        print(f"⬇ Downloading MTP drafter...")
-        hf_hub_download(
-            repo_id=MODEL_REPO,
-            filename=MTP_FILE,
-            local_dir=MODEL_DIR
-        )
-        size_mb = os.path.getsize(MTP_PATH) / (1024 * 1024)
-        print(f"✓ MTP drafter ready: {os.path.basename(MTP_PATH)} ({size_mb:.1f} MB)")
     else:
+        print("⬇ Downloading main model...")
+        _fetch_model_file(MODEL_FILE, MODEL_PATH)
+
+    # MTP drafter (~0.5 GB)
+    if os.path.exists(MTP_PATH):
         print(f"✓ MTP drafter found in cache: {MTP_PATH}")
+    else:
+        print("⬇ Downloading MTP drafter...")
+        _fetch_model_file(MTP_FILE, MTP_PATH)
 
 # Start the llama.cpp server
 def start_llama_server():

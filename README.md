@@ -80,6 +80,7 @@ print(response.json())
 - Hugging Face account in good standing (to access ZeroGPU)
 - Space created with ZeroGPU hardware tier enabled
 - Ephemeral `/data` storage — the model (~8GB) re-downloads on each Space cold start
+- Optional free S3-compatible bucket (e.g., Cloudflare R2) for faster cold starts — see the [HF guide](/huggingface/README.md)
 - Automatic HTTPS with a native `*.hf.space` domain
 - Community-shared GPU resources (spaces spin down after inactivity)
 

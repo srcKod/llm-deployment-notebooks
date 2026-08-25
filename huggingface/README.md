@@ -36,10 +36,36 @@ These are securely stored and never exposed to the public.
 ### 4. Storage Notes for ZeroGPU
 Hugging Face Spaces use **ephemeral** storage: the `/data` disk is wiped whenever the Space restarts or is evicted (including cold starts after inactivity). The app checks `/data/llm-cache` and re-downloads the model (~8GB) when it's missing, so the Space always recovers — expect a longer warmup after cold starts (during which `/health` reports `warming_up` and the API returns 503). To skip the re-download entirely, attach an [HF Storage Bucket](https://huggingface.co/docs/hub/en/spaces-storage) as a volume (Space Settings > Storage) and point `CACHE_DIR` in `app.py` at the mount.
 
+### 5. Optional: Faster Cold Starts with a Free S3-Compatible Bucket
+`/data` is ephemeral, so every cold start re-downloads the model (~7.85 GB total). You can point the Space at a free S3-compatible bucket as the download source — faster, on a CDN, and immune to Hugging Face Hub rate limits. The download still happens on every cold start; only an [HF Storage Bucket](https://huggingface.co/docs/hub/en/spaces-storage) volume actually skips it.
+
+1. **Create a bucket** on a provider with a free tier:
+   - [Cloudflare R2](https://www.cloudflare.com/products/r2/) — 10 GB/month free and **zero egress fees** (the 7.85 GB model fits, and re-downloading on cold starts is always free)
+   - [Backblaze B2](https://www.backblaze.com/cloud-storage) — first 10 GB free plus free egress up to 3× stored data
+   - Any provider that serves public object URLs (Wasabi, iDrive, ...)
+2. **Upload the two model files to the bucket root** (flat, no subfolders):
+   - `gemma4-v2-Q4_K_M.gguf` (7.38 GB)
+   - `gemma-4-12B-it-MTP-Q8_0.gguf` (0.47 GB — the `MTP/` prefix is *not* used in the bucket)
+
+   Via the provider's web dashboard, or with [rclone](https://rclone.org/):
+   ```bash
+   rclone config create myr2:s3 provider=Cloudflare access_key_id=<KEY_ID> secret_access_key=<SECRET>
+   rclone copy ./models myr2:gemma4-models --progress
+   ```
+3. **Make the bucket publicly readable.**
+   - R2: bucket settings → "Enable public access" → copy the `https://pub-<hash>.r2.cloudflarestorage.com` URL
+   - B2: bucket → "Make this bucket public"
+   (This is fine here because the model is already public on the HF Hub. Never do this for private models — use signed URLs instead.)
+4. **Add a Space variable** (Settings → Variables, *not* secrets — it's a public URL):
+   ```
+   S3_CACHE_BASE=https://pub-<hash>.r2.cloudflarestorage.com
+   ```
+5. **Result**: cold starts pull the model from your bucket's CDN instead of the HF Hub. Everything stays optional — leave the variable unset (or if a fetch fails) and the app downloads from the Hugging Face Hub exactly as before.
+
 ## What the Deployment Does Automatically
 1. **Uses ZeroGPU-compatible CUDA environment**: The Dockerfile builds llama.cpp with CUDA support for Hugging Face's hardware
 2. **Caches model files**: Stores models in `/data/llm-cache` (ephemeral — see Storage Notes) to skip downloads whenever the disk survives
-3. **Handles model downloads**: Fetches the quantized Gemma 4 model and MTP drafter on first run
+3. **Handles model downloads**: Fetches the quantized Gemma 4 model and MTP drafter on first run — from your optional S3 bucket if configured, otherwise the Hugging Face Hub
 4. **Starts the llama.cpp server**: Launches the inference backend with all required parameters
 5. **Exposes FastAPI endpoints**: Provides the same OpenAI-compatible API as other platforms
 6. **Health monitoring**: Includes built-in health checks that Hugging Face uses to verify the space is running
