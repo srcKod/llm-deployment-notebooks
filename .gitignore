@@ -61,3 +61,24 @@ ENV/
 *.key
 secrets.json
 *.env.local
+
+# ----------------------------------------------------------------------
+# Platform-specific personal configs (Kaggle, etc.)
+# ----------------------------------------------------------------------
+# These files contain your personal Kaggle username / kernel slug and MUST
+# NOT be committed. The *.example.json / *.yml.example versions are safe
+# to commit and are committed instead. Copy the example, fill in your slug,
+# and you'll be back to a working state in 30 seconds.
+#
+#   cp kaggle/kernel-metadata.example.json            kaggle/kernel-metadata.json
+#   cp kaggle/ai-benchmarks-proxy-kernel-metadata.example.json  kaggle/ai-benchmarks-proxy-kernel-metadata.json
+#   cp kaggle/kaggle.yml.example                      kaggle/kaggle.yml
+kaggle/kernel-metadata.json
+kaggle/ai-benchmarks-proxy-kernel-metadata.json
+kaggle/kaggle.yml
+kaggle/kaggle.local.yml
+kaggle/*.local.yml
+kaggle/*.local.json
+
+# Kaggle CLI downloads kernel outputs to this dir; safe to regenerate.
+kaggle/.kaggle-outputs/

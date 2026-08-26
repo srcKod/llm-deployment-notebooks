@@ -1,0 +1,38 @@
+# Example Kaggle deployment config for the llm-deployment-notebooks repo.
+#
+# Copy this file to `kaggle.yml` (or `kaggle.local.yml` if you prefer), then
+# fill in your own Kaggle username and the slug you want to push to. The push
+# scripts in the README read this file by name.
+#
+# This file is intentionally NOT tracked by git; the *.example variants are.
+
+project: llm-deploy
+
+# First notebook: the GPU GGUF server (gemma4-llm-server.ipynb).
+# Push with: kaggle kernels push -p kaggle/   (after creating the matching
+# `kernel-metadata.json` from `kernel-metadata.example.json`).
+gemma4_llm_server:
+  kernel_slug: your-kaggle-username/your-kernel-slug
+  code_file: gemma4-llm-server.ipynb
+  metadata_file: kernel-metadata.json
+  accelerator: gpu
+  internet: true
+  privacy: private
+  datasets: []
+  competitions: []
+
+# Second notebook: the CPU-only AI Models proxy (ai-benchmarks-proxy.ipynb).
+# Push with the temp-dir staging pattern documented in the README.
+ai_benchmarks_proxy:
+  kernel_slug: your-kaggle-username/your-kernel-slug-ai-benchmarks-proxy
+  code_file: ai-benchmarks-proxy.ipynb
+  metadata_file: ai-benchmarks-proxy-kernel-metadata.json
+  accelerator: cpu
+  internet: true
+  privacy: private
+  datasets: []
+  competitions: []
+
+# Where Kaggle CLI downloads kernel outputs to when you run `kaggle kernels output`.
+outputs:
+  download_to: .kaggle-outputs/

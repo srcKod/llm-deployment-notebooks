@@ -1,6 +1,6 @@
 {
   "id": "your-kaggle-username/your-kernel-slug",
-  "title": "llm-deploy",
+  "title": "Your Kernel Title",
   "code_file": "gemma4-llm-server.ipynb",
   "language": "python",
   "kernel_type": "notebook",

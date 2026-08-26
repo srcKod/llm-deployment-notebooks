@@ -23,6 +23,8 @@ This project provides ready-to-use Jupyter notebooks that set up a fully functio
 - **Security**: API key authentication
 - **Access**: Public URL via Cloudflare tunnel
 
+> **New:** Kaggle also ships a **second** notebook — `kaggle/ai-benchmarks-proxy.ipynb` — that does **not** download weights and does **not** require a GPU. It is a CPU-only proxy that forwards requests to the premium models available on your Kaggle account under the AI Models credit ($10/day, $100/month per account, hosted and proxied by Google). See the [Kaggle README](/kaggle/README.md#notebook-2--ai-benchmarks-proxyipynb-hosted-ai-models-cpu-only) for setup and the disclaimer.
+
 ## Swapping the Model
 Every template ships configured for Gemma 4 12B out of the box, but they are built to run other GGUF models with a few edits. The same variables appear in each platform's config cell (notebooks) or constants block (`app.py`):
 
